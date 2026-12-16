@@ -88,6 +88,7 @@ body.hide-preview .preview-area{display:none}body.hide-preview .layout{grid-temp
    <div class="brand-box"><b>GEMZ</b><span>STORE ADMIN</span><small>Workspace</small></div>
    <nav class="side-nav" aria-label="Admin sections">
     <button type="button" data-panel="overview">⌂ Overview</button>
+    <button type="button" data-panel="mywebsites">☁ My Websites</button>
     <button type="button" data-panel="builder">🎨 Website Builder (Templates)</button>
     <button type="button" data-panel="catalog">◇ Catalog</button>
     <button type="button" data-panel="categories">⌑ Categories</button>
@@ -997,8 +998,9 @@ function gemzRenderSite(s){
 if(typeof module!=="undefined"&&module.exports){module.exports={GEMZ_TEMPLATES:GEMZ_TEMPLATES,gemzDefaultState:gemzDefaultState,gemzRenderSite:gemzRenderSite,gemzTemplate:gemzTemplate,gemzMigrateState:gemzMigrateState};}
 
 </script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
-/* GEMZ Website Builder - admin app */
+/* GEMZ Website Builder - admin app (Version 5: Supabase cloud + local fallback) */
 (function(){
 "use strict";
 var LS_STATE="gemz_builder_state_v1",LS_ACCOUNT="gemz_builder_account_v1",LS_ADMINS="gemz_website_admins_v1",LS_SESSION="gemz_builder_session_v1",LS_INQ="gemz_inquiries_v1",LS_ORDERS="gemz_orders_v1";
@@ -1013,7 +1015,13 @@ function getPath(path){return path.split(".").reduce(function(o,k){return o==nul
 function setPath(path,val){var parts=path.split("."),o=state;for(var i=0;i<parts.length-1;i++)o=o[parts[i]];o[parts[parts.length-1]]=val;}
 function toast(msg){var t=$("toast");t.textContent=msg;t.classList.add("show");setTimeout(function(){t.classList.remove("show");},3200);}
 function markDirty(){dirty=true;$("save-state").textContent="Unsaved changes";}
-function save(showMsg){if(isViewer()){toast("Viewer role is read-only. Save is blocked.");return false;}try{localStorage.setItem(LS_STATE,JSON.stringify(state));dirty=false;$("save-state").textContent="Saved "+new Date().toLocaleTimeString();if(showMsg)toast("✓ Saved in this browser. Use Export website to download the public index.html.");return true;}catch(e){toast("⚠ Browser storage is full. Delete some media library images, then Save again.");return false;}}
+function saveLocalOnly(){try{localStorage.setItem(LS_STATE,JSON.stringify(state));return true;}catch(e){return false;}}
+function save(showMsg){if(isViewer()){toast("Viewer role is read-only. Save is blocked.");return false;}
+ if(!saveLocalOnly()){toast("⚠ Browser storage is full. Delete some media library images, then Save again.");return false;}
+ dirty=false;$("save-state").textContent="Saved "+new Date().toLocaleTimeString();
+ if(cloud.user&&cloud.currentWebsite&&cloudCanEdit()){cloudSaveWebsite(showMsg);}
+ else if(showMsg)toast(cloud.user?"✓ Saved in this browser. Open a website in My Websites to also save to cloud.":"✓ Saved in this browser. Use Export website to download the public index.html.");
+ return true;}
 function guardPreview(){var f=$("preview");if(!f)return;
  try{var doc=f.contentDocument;if(!doc||doc.__gemzGuarded)return;doc.__gemzGuarded=true;
   doc.addEventListener("click",function(ev){
@@ -1034,16 +1042,19 @@ function updatePreview(){clearTimeout(previewTimer);previewTimer=setTimeout(func
 
 /* ---------- accounts: software owner + website admins (local, hashed) ---------- */
 var ROLE_PANELS={
- Owner:["overview","builder","catalog","categories","pagesposts","orders","commerce","insights","inquiries","whatsapp","media","payment","seo","sitesettings","hosting","websiteadmins","settings","myaccount"],
- Admin:["overview","builder","catalog","categories","pagesposts","orders","commerce","insights","inquiries","whatsapp","media","payment","seo","sitesettings","hosting","myaccount"],
- Editor:["overview","builder","catalog","categories","pagesposts","insights","inquiries","whatsapp","media","myaccount"],
- Viewer:["overview","builder","catalog","categories","pagesposts","orders","commerce","insights","inquiries","whatsapp","media","payment","seo","sitesettings","hosting","myaccount"]};
-function currentUser(){try{var u=JSON.parse(sessionStorage.getItem(LS_SESSION)||"null");if(u&&u.username&&u.role)return u;}catch(e){}
+ Owner:["overview","mywebsites","builder","catalog","categories","pagesposts","orders","commerce","insights","inquiries","whatsapp","media","payment","seo","sitesettings","hosting","websiteadmins","settings","myaccount"],
+ Admin:["overview","mywebsites","builder","catalog","categories","pagesposts","orders","commerce","insights","inquiries","whatsapp","media","payment","seo","sitesettings","hosting","myaccount"],
+ Editor:["overview","mywebsites","builder","catalog","categories","pagesposts","insights","inquiries","whatsapp","media","myaccount"],
+ Viewer:["overview","mywebsites","builder","catalog","categories","pagesposts","orders","commerce","insights","inquiries","whatsapp","media","payment","seo","sitesettings","hosting","myaccount"]};
+function currentUser(){if(cloud.user)return{username:cloud.user.email,email:cloud.user.email,role:cloudRole(),kind:"cloud",cloud:true};
+ try{var u=JSON.parse(sessionStorage.getItem(LS_SESSION)||"null");if(u&&u.username&&u.role)return u;}catch(e){}
  var acc=getAccount();if(acc&&sessionStorage.getItem("gemz_builder_logged_in")==="1")return{username:acc.username,email:acc.email,role:"Owner",kind:"owner"};
  return null;}
 function setSession(u){try{sessionStorage.setItem(LS_SESSION,JSON.stringify({username:u.username,email:u.email,role:u.role,kind:u.kind}));sessionStorage.setItem("gemz_builder_logged_in","1");}catch(e){}}
 function clearSession(){try{sessionStorage.removeItem(LS_SESSION);sessionStorage.removeItem("gemz_builder_logged_in");}catch(e){}}
-function canAccess(name){var u=currentUser();if(!u)return name==="overview";var list=ROLE_PANELS[u.role]||ROLE_PANELS.Viewer;return list.indexOf(name)>=0;}
+function canAccess(name){var u=currentUser();if(!u)return name==="overview";
+ if(u.cloud&&(name==="settings"||name==="websiteadmins")&&u.role!=="Owner")return false;
+ var list=ROLE_PANELS[u.role]||ROLE_PANELS.Viewer;return list.indexOf(name)>=0;}
 function isViewer(){var u=currentUser();return !!u&&u.role==="Viewer";}
 function getWebsiteAdmins(){try{var a=JSON.parse(localStorage.getItem(LS_ADMINS)||"[]");return Array.isArray(a)?a:[];}catch(e){return[];}}
 function saveWebsiteAdmins(list){try{localStorage.setItem(LS_ADMINS,JSON.stringify(list));return true;}catch(e){toast("⚠ Browser storage is full. Could not save website admins.");return false;}}
@@ -1052,8 +1063,9 @@ function stripSecrets(obj){if(Array.isArray(obj))return obj.map(stripSecrets);
  if(obj&&typeof obj==="object"){var out={};for(var k in obj){if(/^(password|hash|recoveryHash|salt|service_?role|secret.*)$/i.test(k))continue;out[k]=stripSecrets(obj[k]);}return out;}
  return obj;}
 function applyRoleUI(){var u=currentUser();var chip=$("session-user");
- if(chip)chip.textContent=u?("👤 "+u.username+" · "+u.role):"";
- document.querySelectorAll(".side-nav button").forEach(function(b){b.hidden=!canAccess(b.getAttribute("data-panel"));});
+ if(chip)chip.textContent=u?("👤 "+u.username+" · "+u.role+(u.cloud&&cloud.currentWebsite?" · ☁ "+cloud.currentWebsite.name:u.cloud?" · ☁ Cloud":"")):"";
+ 
+document.querySelectorAll(".side-nav button").forEach(function(b){b.hidden=!canAccess(b.getAttribute("data-panel"));});
  document.querySelectorAll("[data-act='save'],[data-act='export-site']").forEach(function(b){
   b.disabled=isViewer();b.title=isViewer()?"Viewer role is read-only":"";});}
 function download(name,content,type){var a=document.createElement("a");a.href=URL.createObjectURL(new Blob([content],{type:type||"text/html"}));a.download=name;document.body.appendChild(a);a.click();setTimeout(function(){URL.revokeObjectURL(a.href);a.remove();},500);}
@@ -1064,6 +1076,90 @@ function fileToDataUrl(file,maxDim){return new Promise(function(resolve,reject){
  img.onerror=function(){URL.revokeObjectURL(url);reject(new Error("That image could not be read."));};
  img.src=url;
 });}
+
+/* ---------- Supabase cloud (Version 5) ---------- */
+var SB_URL="https://hkdgsmfhpjqqhdejoefr.supabase.co";
+var SB_KEY="sb_publishable_ypWNZyPv9Dnw5yT-5aUV8w_71D3Peu9"; /* publishable key: public, safe in browser; RLS protects data */
+var sb=null;
+var cloud={user:null,profile:null,websites:[],memberships:[],currentWebsite:null,members:[],ready:false,error:"",recovery:false};
+function cloudAvailable(){return !!(window.supabase&&window.supabase.createClient);}
+function initSupabase(){if(sb)return sb;
+ if(!cloudAvailable()){cloud.error="Supabase library could not load (offline?). Local login still works.";return null;}
+ try{sb=window.supabase.createClient(SB_URL,SB_KEY);}catch(e){cloud.error="Supabase could not start: "+e.message;sb=null;}
+ return sb;}
+function cleanProjectData(){var d=stripSecrets(JSON.parse(JSON.stringify(state)));
+ if(d.supabase)d.supabase={mode:"Supabase",url:SB_URL,key:""};
+ return d;}
+function cloudRoleFor(w){if(!cloud.user)return"Viewer";
+ if(cloud.profile&&cloud.profile.is_software_owner)return"Owner";
+ if(w&&w.owner_id===cloud.user.id)return"Owner";
+ var m=cloud.memberships.filter(function(x){return x.website_id===(w&&w.id)&&x.status==="active";})[0];
+ if(m)return m.role.charAt(0).toUpperCase()+m.role.slice(1);
+ return w?"Viewer":"Admin";}
+function cloudRole(){return cloudRoleFor(cloud.currentWebsite);}
+function cloudIsOwner(w){return cloudRoleFor(w||cloud.currentWebsite)==="Owner";}
+function cloudCanEdit(w){var r=cloudRoleFor(w||cloud.currentWebsite);return !!cloud.user&&!!(w||cloud.currentWebsite)&&["Owner","Admin","Editor"].indexOf(r)>=0;}
+function cloudErr(e){var m=(e&&e.message)||String(e||"Unknown error");
+ if(/duplicate|unique|23505/i.test(m))return"That website slug (web name) is already used. Choose a different slug.";
+ if(/invalid login/i.test(m))return"Email or password is wrong.";
+ if(/email not confirmed/i.test(m))return"Please confirm your email first: open the confirmation email from Supabase, click the link, then log in.";
+ return m;}
+async function cloudLoadAll(){
+ if(!sb||!cloud.user)return;
+ var prof=await sb.from("profiles").select("*").eq("id",cloud.user.id).maybeSingle();
+ if(prof.error)throw prof.error;
+ if(!prof.data){var ins=await sb.from("profiles").insert({id:cloud.user.id,email:cloud.user.email,display_name:"",is_software_owner:false}).select().single();
+  if(ins.error)throw ins.error;cloud.profile=ins.data;}
+ else cloud.profile=prof.data;
+ try{await sb.rpc("claim_website_memberships");}catch(e){}
+ var mem=await sb.from("website_members").select("*").eq("user_id",cloud.user.id);
+ if(mem.error)throw mem.error;cloud.memberships=mem.data||[];
+ var sites=await sb.from("websites").select("*").order("updated_at",{ascending:false});
+ if(sites.error)throw sites.error;cloud.websites=sites.data||[];
+ if(cloud.currentWebsite){var cur=cloud.websites.filter(function(w){return w.id===cloud.currentWebsite.id;})[0];
+  cloud.currentWebsite=cur||null;}
+ cloud.ready=true;}
+async function cloudEnter(user){
+ cloud.user=user;await cloudLoadAll();
+ panel="mywebsites";enterApp();
+ toast("☁ Cloud login: "+user.email+" · "+cloudRole()+(cloud.websites.length?" — open a website from My Websites.":" — create your first website in My Websites."));}
+async function cloudLoadMembers(){
+ cloud.members=[];
+ if(!sb||!cloud.currentWebsite)return;
+ var r=await sb.from("website_members").select("*").eq("website_id",cloud.currentWebsite.id).order("created_at");
+ if(r.error){toast("Could not load members: "+cloudErr(r.error));return;}
+ cloud.members=r.data||[];}
+async function cloudSaveWebsite(showMsg){
+ if(!sb||!cloud.currentWebsite||!cloudCanEdit())return false;
+ $("save-state").textContent="Saving to cloud…";
+ var payload={project_data:cleanProjectData(),name:cloud.currentWebsite.name,domain:cloud.currentWebsite.domain||null};
+ var r=await sb.from("websites").update(payload).eq("id",cloud.currentWebsite.id).select().single();
+ if(r.error){$("save-state").textContent="Cloud save failed";toast("⚠ Cloud save failed: "+cloudErr(r.error)+" Your work is saved in this browser.");return false;}
+ cloud.currentWebsite=r.data;
+ cloud.websites=cloud.websites.map(function(w){return w.id===r.data.id?r.data:w;});
+ $("save-state").textContent="☁ Saved to cloud "+new Date().toLocaleTimeString();
+ if(showMsg)toast("✓ Saved to cloud ("+r.data.name+"). Export website + upload index.html to update the public site.");
+ return true;}
+async function cloudCreateWebsite(name,slug,domain,useCurrent){
+ var baseSlug=slugify(slug||name);
+ for(var attempt=0;attempt<3;attempt++){
+  var trySlug=attempt===0?baseSlug:baseSlug+"-"+Math.random().toString(36).slice(2,6);
+  var data=useCurrent?cleanProjectData():stripSecrets(gemzDefaultState());
+  var r=await sb.from("websites").insert({owner_id:cloud.user.id,name:name,slug:trySlug,domain:domain||null,project_data:data}).select().single();
+  if(!r.error){await cloudLoadAll();return r.data;}
+  if(!/duplicate|unique|23505/i.test(r.error.message||"")||slug)throw r.error;
+ }
+ throw new Error("That website slug is already used. Choose a different slug.");}
+async function cloudOpenWebsite(id){
+ var r=await sb.from("websites").select("*").eq("id",id).single();
+ if(r.error){toast("Could not open website: "+cloudErr(r.error));return;}
+ cloud.currentWebsite=r.data;
+ state=gemzMigrateState(deepMerge(gemzDefaultState(),stripSecrets(r.data.project_data||{})));
+ saveLocalOnly();dirty=false;await cloudLoadMembers();
+ panel="overview";renderPanel();updatePreview();applyRoleUI();
+ $("save-state").textContent="☁ "+r.data.name+" · "+cloudRole();
+ toast("Opened cloud website: "+r.data.name+" ("+cloudRole()+")");}
+
 /* ---------- form field helpers ---------- */
 function F(label,path,type,attrs){var v=getPath(path);return "<label class=\"fld\"><span>"+esc(label)+"</span><input type=\""+(type||"text")+"\" data-path=\""+path+"\" value=\""+esc(v)+"\" "+(attrs||"")+"></label>";}
 function TA(label,path,rows){return "<label class=\"fld\"><span>"+esc(label)+"</span><textarea rows=\""+(rows||3)+"\" data-path=\""+path+"\">"+esc(getPath(path))+"</textarea></label>";}
@@ -1115,11 +1211,12 @@ function panelOverview(){var t=gemzTemplate(state.templateId),u=hostingUrls(),in
  var pubPosts=(state.posts||[]).filter(function(x){return x.status==="Published";}).length;
  var pubPages=(state.pages||[]).filter(function(x){return x.status==="Published";}).length;
  var newInq=inq.filter(function(i){return (i.status||"New")==="New";}).length;
- var h="<h2>Overview</h2>"+note("<b>Version 4</b> — website colours &amp; theme colour, effects &amp; animation, cursor effects, homepage order editor, product detail page with Price on request, contact formats and clickable footer links are now in <b>Website Builder</b>. Your saved website and owner login stay as they are.")+note("Welcome to <b>GEMZ Store Admin</b> — website-builder software for any kind of website: shop, marketplace, company, blog/news/magazine or portfolio. Edit on the left, watch the live preview, then <b>Save</b> and <b>Export website</b>.")
+ var h="<h2>Overview</h2>"+note("<b>Version 5</b> — Supabase cloud login, <b>My Websites</b> manager and cloud website admins are connected. Other website owners can now log in from their own computers. Local login still works as offline fallback.")+note(cloud.user?("☁ Cloud: <b>"+esc(cloud.user.email)+"</b> · "+esc(cloudRole())+(cloud.currentWebsite?" · Open website: <b>"+esc(cloud.currentWebsite.name)+"</b>. Save also saves to cloud.":" · No cloud website open yet — go to <b>My Websites</b>.")):"Local mode in this browser. Log out and use cloud email login to edit from any computer.")+note("Welcome to <b>GEMZ Store Admin</b> — website-builder software for any kind of website: shop, marketplace, company, blog/news/magazine or portfolio. Edit on the left, watch the live preview, then <b>Save</b> and <b>Export website</b>.")
  +"<div class=\"cards-stat\">"
  +[["Current template",t.name],["Website type",(state.site&&state.site.type)||""],["Published products",activeProducts],["Published posts",pubPosts],["Published pages",pubPages],["New inquiries",newInq],["Orders (this browser)",orders.length],["Categories",state.categories.length],["Media files",state.media.length]]
  .map(function(x){return "<div class=\"stat\"><b>"+esc(x[1])+"</b><span>"+esc(x[0])+"</span></div>";}).join("")+"</div>"
  +"<h3>Quick actions</h3><div class=\"btn-row\"><button class=\"btn\" data-act=\"goto\" data-panel=\"builder\">Choose template / edit website</button>"
+ +"<button class=\"btn ghost\" data-act=\"goto\" data-panel=\"mywebsites\">☁ My Websites</button>"
  +"<button class=\"btn ghost\" data-act=\"goto\" data-panel=\"catalog\">Manage catalog</button>"
  +"<button class=\"btn ghost\" data-act=\"goto\" data-panel=\"pagesposts\">Pages &amp; Posts</button>"
  +"<button class=\"btn ghost\" data-act=\"goto\" data-panel=\"orders\">Orders</button>"
@@ -1599,10 +1696,70 @@ function panelHosting(){var u=hostingUrls();
  +"<li>Open the Website URL as a visitor, test the menu, cart and WhatsApp button, then open the Admin URL and log in.</li></ol>"
  +warn("Anyone who knows the Admin URL can see the login screen, so use a strong admin password. Static hosting cannot hide admin.html — the password protects editing in this browser, and real multi-device security needs a backend such as Supabase Auth.");}
 
+
+function panelMyWebsites(){
+ if(!cloud.user)return "<h2>My Websites</h2>"
+  +warn("You are in <b>local mode</b> (this browser only). To create websites that other owners can edit from their own computers, log out and log in with <b>cloud email login</b> (Supabase).")
+  +note("Local mode still works fully: edit, Save in this browser, Export website, upload index.html + admin.html. Cloud mode adds: My Websites list, Save to cloud, and website admins by email.")
+  +"<button class=\\\"btn\\\" data-act=\\\"logout\\\">Log out to cloud login</button>";
+ var h="<h2>☁ My Websites</h2>"
+  +note("Cloud login: <b>"+esc(cloud.user.email)+"</b> · Role: <b>"+esc(cloudRole())+"</b>"
+   +(cloud.currentWebsite?"<br>Open now: <b>"+esc(cloud.currentWebsite.name)+"</b> ("+esc(cloud.currentWebsite.slug)+")":"<br>No website open yet. Open one below, or create a new website."))
+  +"<h3>Create website</h3><fieldset><legend>New cloud website</legend><div class=\\\"grid2\\\">"
+  +"<label class=\\\"fld\\\"><span>Website name</span><input id=\\\"cw-name\\\" placeholder=\\\"Example: Gemz.lk\\\"></label>"
+  +"<label class=\\\"fld\\\"><span>Slug / web name (leave empty = auto from name)</span><input id=\\\"cw-slug\\\" placeholder=\\\"example-gemz-lk\\\"></label>"
+  +"<label class=\\\"fld\\\"><span>Domain (optional)</span><input id=\\\"cw-domain\\\" placeholder=\\\"example.com\\\"></label>"
+  +"<label class=\\\"fld\\\"><span>Start content</span><select id=\\\"cw-start\\\"><option value=\\\"current\\\">Use current builder website</option><option value=\\\"fresh\\\">Fresh default website</option></select></label>"
+  +"</div><button class=\\\"btn\\\" data-act=\\\"cloud-create\\\">+ Create website</button>"
+  +"<p><small>Tip: to move your current local website to cloud, keep “Use current builder website”.</small></p></fieldset>"
+  +"<h3>Your websites ("+cloud.websites.length+")</h3>"
+  +"<div class=\\\"btn-row\\\"><button class=\\\"btn ghost\\\" data-act=\\\"cloud-refresh\\\">↻ Refresh list</button>"
+  +(cloud.currentWebsite&&cloudCanEdit()?"<button class=\\\"btn\\\" data-act=\\\"cloud-save\\\">☁ Save open website to cloud</button>":"")
+  +"</div>";
+ if(!cloud.websites.length)h+="<p>No cloud websites yet. Create your first website above.</p>";
+ h+=cloud.websites.map(function(w){var role=cloudRoleFor(w),isCur=cloud.currentWebsite&&cloud.currentWebsite.id===w.id;
+  return "<div class=\\\"mini-card\\\"><b>"+esc(w.name)+"</b>"+(isCur?" <span class=\\\"badge\\\">✓ Open now</span>":"")
+   +"<br><small>Slug: "+esc(w.slug)+(w.domain?" · Domain: "+esc(w.domain):"")+" · Your role: <b>"+esc(role)+"</b>"
+   +"<br>Updated: "+esc(w.updated_at?new Date(w.updated_at).toLocaleString():"")+"</small>"
+   +"<div class=\\\"btn-row\\\"><button class=\\\"btn small\\\" data-act=\\\"cloud-open\\\" data-id=\\\""+esc(w.id)+"\\\">Open website</button>"
+   +(role!=="Viewer"?"<button class=\\\"btn small ghost\\\" data-act=\\\"cloud-duplicate\\\" data-id=\\\""+esc(w.id)+"\\\">Duplicate</button>":"")
+   +(role==="Owner"?"<button class=\\\"btn small danger\\\" data-act=\\\"cloud-delete\\\" data-id=\\\""+esc(w.id)+"\\\">Delete</button>":"")
+   +"</div>"
+   +(isCur&&role==="Owner"?"<div class=\\\"grid2\\\"><label class=\\\"fld\\\"><span>Website name</span><input id=\\\"cw-edit-name\\\" value=\\\""+esc(w.name)+"\\\"></label>"
+     +"<label class=\\\"fld\\\"><span>Domain</span><input id=\\\"cw-edit-domain\\\" value=\\\""+esc(w.domain||"")+"\\\"></label></div>"
+     +"<button class=\\\"btn small ghost\\\" data-act=\\\"cloud-rename\\\">Save name / domain</button>":"")
+   +"</div>";}).join("");
+ h+=note("After editing: <b>Save</b> saves to cloud. To update the public website, also <b>Export website</b> and upload/replace <b>index.html</b> in GitHub/Vercel hosting.");
+ return h;}
+function cloudAdminsSection(){
+ if(!cloud.user)return "";
+ var h="<h3>☁ Cloud website admins (edit from any computer)</h3>";
+ if(!cloud.currentWebsite)return h+warn("Open a cloud website first: <b>My Websites → Open website</b>. Then add its admins here by email.");
+ h+=note("Website: <b>"+esc(cloud.currentWebsite.name)+"</b>. Add the other owner/admin by <b>email + role</b>. "
+  +"Then tell them: open this same admin link, click <b>Sign up</b> with that exact email, confirm the email, log in — their access connects automatically. No password is sent by this app.");
+ if(!cloudIsOwner())return h+warn("Only the website owner or Software Owner can add/remove cloud admins. Your role: <b>"+esc(cloudRole())+"</b>.");
+ h+="<fieldset><legend>Add cloud admin / editor / viewer</legend><div class=\\\"grid2\\\">"
+  +"<label class=\\\"fld\\\"><span>Email address (exact email they will sign up with)</span><input id=\\\"cm-email\\\" type=\\\"email\\\" autocomplete=\\\"off\\\"></label>"
+  +"<label class=\\\"fld\\\"><span>Role</span><select id=\\\"cm-role\\\"><option value=\\\"admin\\\">Admin (other website owner)</option><option value=\\\"editor\\\">Editor</option><option value=\\\"viewer\\\">Viewer (read-only)</option></select></label>"
+  +"</div><button class=\\\"btn\\\" data-act=\\\"cloud-member-add\\\">+ Add by email</button></fieldset>"
+  +"<h4>Cloud members ("+cloud.members.length+")</h4>"
+  +"<div class=\\\"catalog-table-wrap\\\"><table class=\\\"catalog-table\\\"><thead><tr><th>Email</th><th>Role</th><th>Status</th><th>Actions</th></tr></thead><tbody>"
+  +cloud.members.map(function(m){return "<tr><td><b>"+esc(m.email)+"</b></td>"
+   +"<td><select data-cm-role=\\\""+esc(m.email)+"\\\" aria-label=\\\"Role for "+esc(m.email)+"\\\">"
+   +["admin","editor","viewer"].map(function(r){return "<option value=\\\""+r+"\\\""+(r===m.role?" selected":"")+">"+r.charAt(0).toUpperCase()+r.slice(1)+"</option>";}).join("")+"</select></td>"
+   +"<td><span class=\\\"status-pill"+(m.status==="disabled"?" out":m.status==="pending"?" draft":"")+"\\\">"+esc(m.status)+"</span>"
+   +(m.status==="pending"?"<br><small>Waiting for sign-up with this email</small>":"")+"</td>"
+   +"<td><div class=\\\"btn-row\\\"><button class=\\\"btn small ghost\\\" data-act=\\\"cloud-member-toggle\\\" data-email=\\\""+esc(m.email)+"\\\">"+(m.status==="disabled"?"Enable":"Disable")+"</button>"
+   +"<button class=\\\"btn small danger\\\" data-act=\\\"cloud-member-del\\\" data-email=\\\""+esc(m.email)+"\\\">Remove</button></div></td></tr>";}).join("")
+  +(cloud.members.length?"":"<tr><td colspan=\\\"4\\\">No cloud members yet. Add the other website owner above with role Admin.</td></tr>")
+  +"</tbody></table></div>";
+ return h;}
+
 function panelWebsiteAdmins(){var admins=getWebsiteAdmins();var u=hostingUrls();
- var h="<h2>Website Admins</h2>"
- +note("Owner only. These accounts can log in to <b>this website's admin page</b> only. They cannot see your other websites or software-owner settings. Website: <b>"+esc(state.storeName||"")+"</b> · Admin URL after upload: <b>"+esc(u.admin)+"</b>")
- +warn("Local accounts are saved <b>hashed in this browser only</b> and are never included in exported files. For real email invitations/reset links and login on any device, connect Supabase Auth (see Settings and the guide). Give each admin their temporary password and recovery code privately — never in a public message.")
+ var h="<h2>Website Admins</h2>"+cloudAdminsSection()
+ +"<h3>Local / offline website admins (this browser only)</h3>"
+ +note("Local accounts below work only in <b>this browser</b>. For other owners editing from their own computers, use the <b>cloud admins by email</b> above. Website: <b>"+esc(state.storeName||"")+"</b> · Admin URL: <b>"+esc(u.admin)+"</b>")
+ +warn("Local accounts are saved <b>hashed in this browser only</b> and are never included in exported or cloud files. Give each local admin their temporary password and recovery code privately.")
  +"<div id=\"admin-recovery-msg\" aria-live=\"polite\"></div>"
  +"<h3>Add website admin</h3><fieldset><legend>New website admin</legend><div class=\"grid2\">"
  +"<label class=\"fld\"><span>Username</span><input id=\"wa-username\" autocomplete=\"off\"></label>"
@@ -1637,6 +1794,14 @@ function panelWebsiteAdmins(){var admins=getWebsiteAdmins();var u=hostingUrls();
  +"<li><b>Viewer</b> — read-only. Save and Export are blocked.</li></ul>";
  return h;}
 function panelMyAccount(){var u=currentUser()||{};
+ if(u.cloud)return "<h2>My account</h2><p>☁ Cloud email: <b>"+esc(u.email)+"</b><br>Role: <b>"+esc(u.role)+"</b>"
+  +(cloud.currentWebsite?"<br>Open website: <b>"+esc(cloud.currentWebsite.name)+"</b>":"")+"</p>"
+  +"<fieldset><legend>Change cloud password</legend>"
+  +"<label class=\"fld\"><span>New password (at least 8 characters)</span><input type=\"password\" id=\"cloud-pw-new\" autocomplete=\"new-password\"></label>"
+  +"<label class=\"fld\"><span>Confirm new password</span><input type=\"password\" id=\"cloud-pw-confirm\" autocomplete=\"new-password\"></label>"
+  +"<button class=\"btn\" data-act=\"cloud-change-password\">Change cloud password</button></fieldset>"
+  +note("Forgot password? Log out, then use <b>Forgot password</b> on the cloud login screen. Supabase sends a reset email link.")
+  +"<button class=\"btn ghost\" data-act=\"logout\">Log out</button>";
  return "<h2>My account</h2><p>Username: <b>"+esc(u.username||"")+"</b><br>Email: <b>"+esc(u.email||"")+"</b><br>Role: <b>"+esc(u.role||"")+"</b></p>"
  +"<div id=\"my-recovery-msg\" aria-live=\"polite\"></div>"
  +"<fieldset><legend>Change my password</legend>"
@@ -1652,7 +1817,7 @@ function panelSettings(){var acc=getAccount();
  var mode=(state.supabase&&state.supabase.mode)||"Local";
  return "<h2>Settings</h2><h3>Software Owner account</h3>"
  +"<p>Owner username: <b>"+esc(acc?acc.username:"")+"</b><br>Owner email: <b>"+esc(acc?acc.email:"")+"</b><br>Role: <b>Owner</b> (only the owner can open this page and Website Admins)</p>"
- +warn("Real “reset password by email link” needs Supabase Auth. Static hosting cannot send email. In Local mode, use your <b>recovery code</b> on the login screen if you forget your password, and keep it saved privately.")
+ +note("Cloud login has real <b>reset password by email link</b> (Supabase). Local/offline login below uses your recovery code in this browser.")
  +"<div id=\"owner-recovery-msg\" aria-live=\"polite\"></div>"
  +"<fieldset><legend>Change owner email</legend>"
  +"<label class=\"fld\"><span>New owner email</span><input type=\"email\" id=\"owner-email-new\" value=\""+esc(acc?acc.email:"")+"\"></label>"
@@ -1665,14 +1830,12 @@ function panelSettings(){var acc=getAccount();
  +"<fieldset><legend>Owner recovery code</legend><p><small>Create a new recovery code. The old code stops working. Save the new code privately — it is shown once.</small></p>"
  +"<label class=\"fld\"><span>Current owner password</span><input type=\"password\" id=\"rc-password\" autocomplete=\"current-password\"></label>"
  +"<button class=\"btn ghost\" data-act=\"regen-recovery\">Create new recovery code</button></fieldset>"
- +"<fieldset><legend>Login mode — Local or Supabase (real email reset)</legend>"
- +SEL("Auth mode","supabase.mode",["Local","Supabase"])
- +(mode==="Supabase"
-   ? warn("<b>Supabase mode is selected, but the connection step is next.</b> Local login keeps working until Supabase Auth is connected following the guide (OWNER-AND-WEBSITE-ADMIN-GUIDE.md). Do not remove your local owner account or recovery code yet.")
-   : note("<b>Local mode (current):</b> owner + website admin accounts work in this browser with recovery codes. Choose Supabase when you are ready for real email reset links and login on any device."))
- +note("For Supabase, add only the project URL and the <b>publishable / anon key</b>. The guide explains the tables, row-level security and email redirect setup step by step.")
- +warn("⚠ <b>NEVER enter the service_role or secret key</b> in this app, in GitHub, or send it to anyone.")
- +"<div class=\"grid2\">"+F("Supabase project URL","supabase.url")+F("Supabase publishable / anon key","supabase.key")+"</div></fieldset>"
+ +"<fieldset><legend>☁ Supabase cloud (connected)</legend>"
+ +note("Project: <b>"+SB_URL+"</b><br>Publishable key: <b>"+SB_KEY.slice(0,18)+"…"+SB_KEY.slice(-4)+"</b> (public key, safe in browser; row-level security protects data)<br>Status: <b>"+(cloud.user?"Connected as "+esc(cloud.user.email)+" · "+esc(cloudRole()):cloudAvailable()?"Ready — log out and use cloud email login":"Library could not load (offline); local login still works")+"</b>")
+ +note("Cloud workflow: <b>My Websites</b> → create/open website → edit → <b>Save</b> (saves to cloud) → <b>Export website</b> → upload/replace index.html in GitHub/Vercel to update the public site. Add other owners in <b>Website Admins</b> by email; they sign up with that exact email at this admin link.")
+ +warn("⚠ <b>NEVER enter or send the service_role / secret key.</b> This app only uses the publishable key.")
+ +(cloud.user?"<button class=\"btn ghost\" data-act=\"logout\">Sign out of cloud</button>":"")
+ +"</fieldset>"
  +"<fieldset><legend>Backup &amp; publish files</legend>"
  +note("A static page cannot create a ZIP backup by itself, so download these files together and keep them in one folder: project backup JSON, exported website, sitemap and robots. <b>Passwords and recovery codes are never included in these files.</b>")
  +"<div class=\"btn-row\"><button class=\"btn ghost\" data-act=\"export-json\">Download backup JSON</button>"
@@ -1780,7 +1943,7 @@ function panelSiteSettings(){var h="<h2>Site Settings</h2>"
  +TA("Custom JavaScript","site.customJs",5)+"</fieldset>"
  +"<button class=\"btn\" data-act=\"save\">Save site settings</button>";
  return h;}
-var PANELS={overview:panelOverview,builder:function(){return builderTab==="header"?panelHeader():builderTab==="hero"?panelHero():builderTab==="sections"?panelSections():builderTab==="footer"?panelFooter():builderTab==="colours"?panelColours():builderTab==="effects"?panelEffects():builderTab==="contact"?panelContact():panelTemplates();},
+var PANELS={overview:panelOverview,mywebsites:panelMyWebsites,builder:function(){return builderTab==="header"?panelHeader():builderTab==="hero"?panelHero():builderTab==="sections"?panelSections():builderTab==="footer"?panelFooter():builderTab==="colours"?panelColours():builderTab==="effects"?panelEffects():builderTab==="contact"?panelContact():panelTemplates();},
  catalog:panelCatalog,categories:panelCategories,pagesposts:panelPagesPosts,orders:panelOrders,commerce:panelCommerce,
  insights:panelInsights,inquiries:panelInquiries,whatsapp:panelWhatsApp,media:panelMedia,payment:panelPayment,seo:panelSeo,
  sitesettings:panelSiteSettings,hosting:panelHosting,websiteadmins:panelWebsiteAdmins,myaccount:panelMyAccount,settings:panelSettings};
@@ -1810,6 +1973,13 @@ document.addEventListener("input",function(ev){var el=ev.target;
   var ic=document.getElementById("inq-count");if(ic)ic.textContent=shown+" inquiry(ies) shown";}
 });
 document.addEventListener("change",function(ev){var el=ev.target;
+ if(el.hasAttribute&&el.hasAttribute("data-cm-role")){
+  if(!cloudIsOwner()){toast("Only the website owner can change cloud roles.");renderPanel();return;}
+  var cmEmail=el.getAttribute("data-cm-role");
+  sb.from("website_members").update({role:el.value}).eq("website_id",cloud.currentWebsite.id).eq("email",cmEmail)
+   .then(function(r){if(r.error)toast("Role change failed: "+cloudErr(r.error));
+    else{toast("Cloud role changed to "+el.value+" for "+cmEmail+".");cloudLoadMembers().then(renderPanel);}});
+  return;}
  if(el.hasAttribute&&el.hasAttribute("data-wa-role")){var wlist=getWebsiteAdmins(),wi=Number(el.getAttribute("data-wa-role"));
   if(wlist[wi]){wlist[wi].role=el.value;saveWebsiteAdmins(wlist);toast("Role changed to "+el.value+" for "+wlist[wi].username+".");}return;}
  if(isViewer())return;
@@ -1938,6 +2108,68 @@ document.addEventListener("click",function(ev){var el=ev.target.closest?ev.targe
  else if(act==="payment-test"){var m=$("payment-test-msg");
   if(state.payment.link){window.open(state.payment.link,"_blank");if(m)m.textContent="Opening your payment link…";}
   else if(m)m.textContent="Payment is not connected yet — add a payment-link URL above first.";}
+ else if(act==="cloud-refresh"){cloudLoadAll().then(function(){if(cloud.currentWebsite)return cloudLoadMembers();}).then(function(){renderPanel();toast("☁ Website list refreshed.");}).catch(function(e){toast("Refresh failed: "+cloudErr(e));});}
+ else if(act==="cloud-save"){save(true);}
+ else if(act==="cloud-create"){
+  var cwName=$("cw-name").value.trim(),cwSlug=$("cw-slug").value.trim(),cwDomain=$("cw-domain").value.trim(),cwStart=$("cw-start").value;
+  if(!cwName){toast("Enter a website name.");return;}
+  toast("Creating cloud website…");
+  cloudCreateWebsite(cwName,cwSlug,cwDomain,cwStart==="current")
+   .then(function(w){return cloudOpenWebsite(w.id);})
+   .then(function(){panel="mywebsites";renderPanel();toast("✓ Cloud website created and opened. Add other owners in Website Admins by email.");})
+   .catch(function(e){toast("Create failed: "+cloudErr(e));});}
+ else if(act==="cloud-open"){cloudOpenWebsite(el.getAttribute("data-id"));}
+ else if(act==="cloud-rename"){
+  if(!cloudIsOwner()){toast("Only the website owner can rename this website.");return;}
+  cloud.currentWebsite.name=$("cw-edit-name").value.trim()||cloud.currentWebsite.name;
+  cloud.currentWebsite.domain=$("cw-edit-domain").value.trim()||null;
+  cloudSaveWebsite(true).then(function(){renderPanel();applyRoleUI();});}
+ else if(act==="cloud-duplicate"){
+  var dup=cloud.websites.filter(function(w){return w.id===el.getAttribute("data-id");})[0];if(!dup)return;
+  if(cloudRoleFor(dup)==="Viewer"){toast("Viewer role cannot duplicate websites.");return;}
+  sb.from("websites").insert({owner_id:cloud.user.id,name:dup.name+" (copy)",
+    slug:slugify(dup.slug+"-copy")+"-"+Math.random().toString(36).slice(2,6),
+    domain:null,project_data:stripSecrets(dup.project_data||{})}).select().single()
+   .then(function(r){if(r.error){toast("Duplicate failed: "+cloudErr(r.error));return;}
+    cloudLoadAll().then(function(){renderPanel();toast("✓ Website duplicated: "+r.data.name);});});}
+ else if(act==="cloud-delete"){
+  var del=cloud.websites.filter(function(w){return w.id===el.getAttribute("data-id");})[0];if(!del)return;
+  if(!cloudIsOwner(del)){toast("Only the website owner or Software Owner can delete this website.");return;}
+  if(!confirm("Delete cloud website \""+del.name+"\"? Its cloud data and members will be removed. Exported index.html on hosting is not deleted."))return;
+  sb.from("websites").delete().eq("id",del.id).then(function(r){
+   if(r.error){toast("Delete failed: "+cloudErr(r.error));return;}
+   if(cloud.currentWebsite&&cloud.currentWebsite.id===del.id){cloud.currentWebsite=null;cloud.members=[];}
+   cloudLoadAll().then(function(){renderPanel();applyRoleUI();toast("Cloud website deleted.");});});}
+ else if(act==="cloud-member-add"){
+  if(!cloud.currentWebsite||!cloudIsOwner()){toast("Open your cloud website first. Only its owner can add admins.");return;}
+  var cmE=$("cm-email").value.trim().toLowerCase(),cmR=$("cm-role").value;
+  if(!cmE||cmE.indexOf("@")<1){toast("Enter the other owner's exact email address.");return;}
+  if(cmE===String(cloud.user.email).toLowerCase()){toast("That is your own email — you already have owner access.");return;}
+  sb.from("website_members").insert({website_id:cloud.currentWebsite.id,email:cmE,role:cmR,status:"pending"})
+   .then(function(r){if(r.error){toast(/duplicate|unique/i.test(r.error.message)?"That email is already a member of this website.":"Add failed: "+cloudErr(r.error));return;}
+    cloudLoadMembers().then(function(){renderPanel();
+     toast("✓ Added "+cmE+" as "+cmR+". Tell them: open this admin link, Sign up with that exact email, confirm email, log in.");});});}
+ else if(act==="cloud-member-toggle"){
+  if(!cloudIsOwner()){toast("Only the website owner can enable/disable members.");return;}
+  var tgEmail=el.getAttribute("data-email");
+  var tg=cloud.members.filter(function(m){return m.email===tgEmail;})[0];if(!tg)return;
+  var nextStatus=tg.status==="disabled"?(tg.user_id?"active":"pending"):"disabled";
+  sb.from("website_members").update({status:nextStatus}).eq("website_id",cloud.currentWebsite.id).eq("email",tgEmail)
+   .then(function(r){if(r.error)toast("Update failed: "+cloudErr(r.error));
+    else cloudLoadMembers().then(function(){renderPanel();toast(tgEmail+" is now "+nextStatus+".");});});}
+ else if(act==="cloud-member-del"){
+  if(!cloudIsOwner()){toast("Only the website owner can remove members.");return;}
+  var rmEmail=el.getAttribute("data-email");
+  if(!confirm("Remove "+rmEmail+" from this website? They will lose editing access."))return;
+  sb.from("website_members").delete().eq("website_id",cloud.currentWebsite.id).eq("email",rmEmail)
+   .then(function(r){if(r.error)toast("Remove failed: "+cloudErr(r.error));
+    else cloudLoadMembers().then(function(){renderPanel();toast("Removed "+rmEmail+".");});});}
+ else if(act==="cloud-change-password"){
+  var cpn=$("cloud-pw-new").value,cpc=$("cloud-pw-confirm").value;
+  if(cpn.length<8){toast("New password must be at least 8 characters.");return;}
+  if(cpn!==cpc){toast("New passwords do not match.");return;}
+  sb.auth.updateUser({password:cpn}).then(function(r){
+   toast(r.error?"Password change failed: "+cloudErr(r.error):"✓ Cloud password changed.");});}
  else if(act==="wa-admin-add"){addWebsiteAdmin();}
  else if(act==="wa-admin-reset"){resetWebsiteAdmin();}
  else if(act==="wa-admin-toggle"){var tl=getWebsiteAdmins();if(tl[i]){tl[i].status=(tl[i].status==="Disabled")?"Active":"Disabled";saveWebsiteAdmins(tl);renderPanel();toast(tl[i].username+" is now "+tl[i].status+".");}}
@@ -1988,7 +2220,9 @@ document.addEventListener("click",function(ev){var el=ev.target.closest?ev.targe
   state.effects.stats.push({label:"New counter",value:"100"});refresh(true);}
  else if(act==="stat-del"){state.effects.stats.splice(i,1);refresh(true);}
  else if(act==="reset-demo"){if(confirm("Reset all website content to the Gemz.lk demo? Export project JSON first if you want a backup.")){state=gemzMigrateState(gemzDefaultState());save(false);renderPanel();updatePreview();toast("Reset to demo content.");}}
- else if(act==="logout"){clearSession();location.reload();}
+ else if(act==="logout"){clearSession();
+  if(cloud.user&&sb){sb.auth.signOut().finally(function(){location.reload();});}
+  else location.reload();}
 });
 /* ---------- admin account (local, hashed) ---------- */
 function fallbackHash(str){var h1=0xdeadbeef,h2=0x41c6ce57;for(var i=0;i<str.length;i++){var ch=str.charCodeAt(i);h1=Math.imul(h1^ch,2654435761);h2=Math.imul(h2^ch,1597334677);}h1=Math.imul(h1^(h1>>>16),2246822507)^Math.imul(h2^(h2>>>13),3266489909);h2=Math.imul(h2^(h2>>>16),2246822507)^Math.imul(h1^(h1>>>13),3266489909);return "fb"+(h2>>>0).toString(16)+(h1>>>0).toString(16);}
@@ -2099,7 +2333,7 @@ function forcedPasswordChange(found){var box=$("auth-box");
    rec.salt=salt;rec.hash=hs[0];rec.recoveryHash=hs[1];rec.mustChange=false;found.record=rec;persistRecord(found);
    setSession(found);
    showRecoveryOnce("auth-box","Password saved — save your recovery code",recovery,"I saved it — open the builder",function(){enterApp();});});});}
-function showAuth(){var acc=getAccount(),box=$("auth-box");
+function showLocalAuth(){var acc=getAccount(),box=$("auth-box");
  var u=currentUser();
  if(u&&acc){ /* verify the session account still exists and is active */
   var found=findLoginAccount(u.username);
@@ -2114,7 +2348,7 @@ function showAuth(){var acc=getAccount(),box=$("auth-box");
   +"<label>Confirm owner password<input id=\"setup-pw2\" name=\"confirm\" type=\"password\" required autocomplete=\"new-password\"></label>"
   +"<button class=\"btn small ghost\" type=\"button\" data-act=\"show-pw\" data-target=\"setup-pw2\">Show</button>"
   +"<button class=\"btn big\" type=\"submit\">Create Software Owner account</button></form>"
-  +"<p class=\"note\">Your password is stored only as a hash in this browser. Real reset-by-email-link needs Supabase Auth (guide included); here you will get a one-time recovery code to save. After this, no owner sign-up option is shown again.</p>";
+  +"<p class=\"note\">Your password is stored only as a hash in this browser. This is the local/offline account for this browser; cloud email login is on the main login screen. Here you will get a one-time recovery code to save. After this, no owner sign-up option is shown again.</p>";
   $("setup-form").addEventListener("submit",function(ev){ev.preventDefault();var fd=new FormData(ev.target);
    if(fd.get("password")!==fd.get("confirm")){toast("Passwords do not match.");return;}
    var salt=gemzUid("salt"),recovery=makeRecoveryCode();
@@ -2128,7 +2362,7 @@ function showAuth(){var acc=getAccount(),box=$("auth-box");
   +"<label>Password<input id=\"login-pw\" name=\"password\" type=\"password\" required autocomplete=\"current-password\"></label>"
   +"<button class=\"btn small ghost\" type=\"button\" data-act=\"show-pw\" data-target=\"login-pw\">Show</button>"
   +"<button class=\"btn big\" type=\"submit\">Log in</button></form>"
-  +"<details><summary>Forgot password?</summary><p class=\"note\">Static hosting cannot send reset emails, so no email is sent from here. Use your email + the recovery code you saved. Real reset-by-email-link needs Supabase Auth — see the guide. The Software Owner can also reset a website admin inside Website Admins.</p>"
+  +"<details><summary>Forgot password?</summary><p class=\"note\">Local/offline reset: use your email + the recovery code you saved. For cloud accounts, use Forgot password on the main cloud login screen — Supabase sends a reset email link.</p>"
   +"<form id=\"forgot-form\"><label>Email address<input name=\"email\" type=\"email\" required></label>"
   +"<label>Recovery code<input name=\"recovery\" required></label>"
   +"<label>New password (at least 8 characters)<input name=\"password\" type=\"password\" required minlength=\"8\" autocomplete=\"new-password\"></label>"
@@ -2156,9 +2390,92 @@ function showAuth(){var acc=getAccount(),box=$("auth-box");
      showRecoveryOnce("auth-box","Password reset — save your new recovery code",recovery,"Back to log in",function(){clearSession();showAuth();});});});});
  }
 }
+function cloudAuthMessage(msg,isError){var m=$("cloud-auth-msg");if(m){m.innerHTML=msg;m.className=isError?"warn":"note";}}
+function showRecoveryPasswordForm(){
+ var box=$("auth-box");
+ box.innerHTML="<h1>Set a new cloud password</h1><p>You opened a password reset link. Create a new password for your cloud account.</p>"
+  +"<div id=\"cloud-auth-msg\" aria-live=\"polite\"></div>"
+  +"<form id=\"cloud-recovery-form\"><label>New password (at least 8 characters)<input name=\"password\" type=\"password\" required minlength=\"8\" autocomplete=\"new-password\"></label>"
+  +"<label>Confirm new password<input name=\"confirm\" type=\"password\" required autocomplete=\"new-password\"></label>"
+  +"<button class=\"btn big\" type=\"submit\">Save new password</button></form>";
+ $("cloud-recovery-form").addEventListener("submit",function(ev){ev.preventDefault();var fd=new FormData(ev.target);
+  if(fd.get("password")!==fd.get("confirm")){cloudAuthMessage("Passwords do not match.",true);return;}
+  initSupabase();if(!sb){cloudAuthMessage(cloud.error,true);return;}
+  sb.auth.updateUser({password:fd.get("password")}).then(function(r){
+   if(r.error){cloudAuthMessage("Could not set password: "+esc(cloudErr(r.error)),true);return;}
+   history.replaceState(null,"",location.pathname);
+   sb.auth.getSession().then(function(sess){
+    if(sess.data&&sess.data.session)cloudEnter(sess.data.session.user).catch(function(e){cloudAuthMessage(esc(cloudErr(e)),true);});
+    else showAuth();});});});}
+function showAuth(){
+ var box=$("auth-box");
+ if(cloud.recovery||/type=recovery/.test(location.hash)){showRecoveryPasswordForm();return;}
+ var u=currentUser();
+ if(u&&!u.cloud){showLocalAuth();return;}
+ initSupabase();
+ box.innerHTML="<h1>GEMZ Website Builder</h1>"
+  +"<p><b>☁ Cloud login</b> — edit your websites from any computer. Software Owner and website owners/admins log in with email.</p>"
+  +(sb?"":"<p class=\"warn\">"+esc(cloud.error||"Supabase could not load. Check internet, or use local/offline login below.")+"</p>")
+  +"<div id=\"cloud-auth-msg\" aria-live=\"polite\"></div>"
+  +"<form id=\"cloud-login-form\"><label>Email address<input name=\"email\" type=\"email\" required autocomplete=\"email\" placeholder=\"infogemzlk@gmail.com\"></label>"
+  +"<label>Password<input id=\"cloud-login-pw\" name=\"password\" type=\"password\" required autocomplete=\"current-password\"></label>"
+  +"<button class=\"btn small ghost\" type=\"button\" data-act=\"show-pw\" data-target=\"cloud-login-pw\">Show</button>"
+  +"<button class=\"btn big\" type=\"submit\">☁ Log in</button></form>"
+  +"<details><summary><b>New website owner/admin? Sign up</b></summary>"
+  +"<p class=\"note\">Sign up with the <b>exact email</b> the Software Owner added for your website. Confirm your email, then log in — your website access connects automatically.</p>"
+  +"<form id=\"cloud-signup-form\"><label>Email address<input name=\"email\" type=\"email\" required autocomplete=\"email\"></label>"
+  +"<label>Create password (at least 8 characters)<input name=\"password\" type=\"password\" required minlength=\"8\" autocomplete=\"new-password\"></label>"
+  +"<label>Confirm password<input name=\"confirm\" type=\"password\" required autocomplete=\"new-password\"></label>"
+  +"<button class=\"btn\" type=\"submit\">Sign up</button></form></details>"
+  +"<details><summary><b>Forgot cloud password?</b></summary>"
+  +"<form id=\"cloud-forgot-form\"><label>Email address<input name=\"email\" type=\"email\" required autocomplete=\"email\"></label>"
+  +"<button class=\"btn\" type=\"submit\">Send reset email link</button></form></details>"
+  +"<hr><details><summary><b>Local / offline login (this browser only)</b></summary>"
+  +"<p class=\"note\">Old local owner/website-admin accounts saved in this browser. They do not work on other computers.</p>"
+  +"<button class=\"btn ghost\" type=\"button\" id=\"show-local-login\">Open local / offline login</button></details>";
+ $("show-local-login").onclick=function(){showLocalAuth();};
+ if(!sb)return;
+ $("cloud-login-form").addEventListener("submit",function(ev){ev.preventDefault();var fd=new FormData(ev.target);
+  cloudAuthMessage("Logging in…",false);
+  sb.auth.signInWithPassword({email:String(fd.get("email")).trim(),password:fd.get("password")})
+   .then(function(r){if(r.error){cloudAuthMessage(esc(cloudErr(r.error)),true);return;}
+    return cloudEnter(r.data.user);})
+   .catch(function(e){cloudAuthMessage(esc(cloudErr(e)),true);});});
+ $("cloud-signup-form").addEventListener("submit",function(ev){ev.preventDefault();var fd=new FormData(ev.target);
+  if(fd.get("password")!==fd.get("confirm")){cloudAuthMessage("Passwords do not match.",true);return;}
+  cloudAuthMessage("Creating account…",false);
+  sb.auth.signUp({email:String(fd.get("email")).trim(),password:fd.get("password"),
+    options:{emailRedirectTo:location.origin+location.pathname}})
+   .then(function(r){if(r.error){cloudAuthMessage(esc(cloudErr(r.error)),true);return;}
+    if(r.data&&r.data.session)return cloudEnter(r.data.session.user);
+    cloudAuthMessage("✓ Account created. <b>Check your email</b> and click the confirmation link, then come back here and log in with the same email + password.",false);})
+   .catch(function(e){cloudAuthMessage(esc(cloudErr(e)),true);});});
+ $("cloud-forgot-form").addEventListener("submit",function(ev){ev.preventDefault();var fd=new FormData(ev.target);
+  sb.auth.resetPasswordForEmail(String(fd.get("email")).trim(),
+    {redirectTo:location.origin+location.pathname})
+   .then(function(r){cloudAuthMessage(r.error?esc(cloudErr(r.error)):
+    "✓ If that email has a cloud account, a reset link was sent. Open the email, click the link, and set a new password.",!!r.error);});});
+}
+async function initCloudSession(){
+ initSupabase();
+ if(/type=recovery/.test(location.hash))cloud.recovery=true;
+ if(sb&&sb.auth&&sb.auth.onAuthStateChange){
+  sb.auth.onAuthStateChange(function(event,session){
+   if(event==="PASSWORD_RECOVERY"){cloud.recovery=true;showRecoveryPasswordForm();}
+  });}
+ if(cloud.recovery){showAuth();return;}
+ var local=currentUser();
+ if(local&&!local.cloud){showAuth();return;}
+ if(sb){try{var sess=await sb.auth.getSession();
+   if(sess.data&&sess.data.session&&sess.data.session.user){
+    await cloudEnter(sess.data.session.user);return;}
+  }catch(e){cloud.error="Cloud session check failed: "+cloudErr(e);}}
+ showAuth();}
+
 document.querySelectorAll(".side-nav button").forEach(function(b){b.addEventListener("click",function(){var t=b.getAttribute("data-panel");if(!canAccess(t)){toast("Your role cannot open that section.");return;}panel=t;renderPanel();document.body.classList.remove("show-preview");});});
 window.addEventListener("beforeunload",function(ev){if(dirty){ev.preventDefault();ev.returnValue="";}});
-showAuth();
+window.__GEMZ_CLOUD__={cloud:cloud,cloudRole:cloudRole,cloudRoleFor:cloudRoleFor,cloudCanEdit:cloudCanEdit,cloudIsOwner:cloudIsOwner,cleanProjectData:cleanProjectData,panelMyWebsites:panelMyWebsites,cloudAdminsSection:cloudAdminsSection,save:save,getState:function(){return state;}};
+initCloudSession();
 })();
 
 </script>
