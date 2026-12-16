@@ -1701,33 +1701,33 @@ function panelMyWebsites(){
  if(!cloud.user)return "<h2>My Websites</h2>"
   +warn("You are in <b>local mode</b> (this browser only). To create websites that other owners can edit from their own computers, log out and log in with <b>cloud email login</b> (Supabase).")
   +note("Local mode still works fully: edit, Save in this browser, Export website, upload index.html + admin.html. Cloud mode adds: My Websites list, Save to cloud, and website admins by email.")
-  +"<button class=\\\"btn\\\" data-act=\\\"logout\\\">Log out to cloud login</button>";
+  +"<button class=\"btn\" data-act=\"logout\">Log out to cloud login</button>";
  var h="<h2>☁ My Websites</h2>"
   +note("Cloud login: <b>"+esc(cloud.user.email)+"</b> · Role: <b>"+esc(cloudRole())+"</b>"
    +(cloud.currentWebsite?"<br>Open now: <b>"+esc(cloud.currentWebsite.name)+"</b> ("+esc(cloud.currentWebsite.slug)+")":"<br>No website open yet. Open one below, or create a new website."))
-  +"<h3>Create website</h3><fieldset><legend>New cloud website</legend><div class=\\\"grid2\\\">"
-  +"<label class=\\\"fld\\\"><span>Website name</span><input id=\\\"cw-name\\\" placeholder=\\\"Example: Gemz.lk\\\"></label>"
-  +"<label class=\\\"fld\\\"><span>Slug / web name (leave empty = auto from name)</span><input id=\\\"cw-slug\\\" placeholder=\\\"example-gemz-lk\\\"></label>"
-  +"<label class=\\\"fld\\\"><span>Domain (optional)</span><input id=\\\"cw-domain\\\" placeholder=\\\"example.com\\\"></label>"
-  +"<label class=\\\"fld\\\"><span>Start content</span><select id=\\\"cw-start\\\"><option value=\\\"current\\\">Use current builder website</option><option value=\\\"fresh\\\">Fresh default website</option></select></label>"
-  +"</div><button class=\\\"btn\\\" data-act=\\\"cloud-create\\\">+ Create website</button>"
+  +"<h3>Create website</h3><fieldset><legend>New cloud website</legend><div class=\"grid2\">"
+  +"<label class=\"fld\"><span>Website name</span><input id=\"cw-name\" placeholder=\"Example: Gemz.lk\"></label>"
+  +"<label class=\"fld\"><span>Slug / web name (leave empty = auto from name)</span><input id=\"cw-slug\" placeholder=\"example-gemz-lk\"></label>"
+  +"<label class=\"fld\"><span>Domain (optional)</span><input id=\"cw-domain\" placeholder=\"example.com\"></label>"
+  +"<label class=\"fld\"><span>Start content</span><select id=\"cw-start\"><option value=\"current\">Use current builder website</option><option value=\"fresh\">Fresh default website</option></select></label>"
+  +"</div><button class=\"btn\" data-act=\"cloud-create\">+ Create website</button>"
   +"<p><small>Tip: to move your current local website to cloud, keep “Use current builder website”.</small></p></fieldset>"
   +"<h3>Your websites ("+cloud.websites.length+")</h3>"
-  +"<div class=\\\"btn-row\\\"><button class=\\\"btn ghost\\\" data-act=\\\"cloud-refresh\\\">↻ Refresh list</button>"
-  +(cloud.currentWebsite&&cloudCanEdit()?"<button class=\\\"btn\\\" data-act=\\\"cloud-save\\\">☁ Save open website to cloud</button>":"")
+  +"<div class=\"btn-row\"><button class=\"btn ghost\" data-act=\"cloud-refresh\">↻ Refresh list</button>"
+  +(cloud.currentWebsite&&cloudCanEdit()?"<button class=\"btn\" data-act=\"cloud-save\">☁ Save open website to cloud</button>":"")
   +"</div>";
  if(!cloud.websites.length)h+="<p>No cloud websites yet. Create your first website above.</p>";
  h+=cloud.websites.map(function(w){var role=cloudRoleFor(w),isCur=cloud.currentWebsite&&cloud.currentWebsite.id===w.id;
-  return "<div class=\\\"mini-card\\\"><b>"+esc(w.name)+"</b>"+(isCur?" <span class=\\\"badge\\\">✓ Open now</span>":"")
+  return "<div class=\"mini-card\"><b>"+esc(w.name)+"</b>"+(isCur?" <span class=\"badge\">✓ Open now</span>":"")
    +"<br><small>Slug: "+esc(w.slug)+(w.domain?" · Domain: "+esc(w.domain):"")+" · Your role: <b>"+esc(role)+"</b>"
    +"<br>Updated: "+esc(w.updated_at?new Date(w.updated_at).toLocaleString():"")+"</small>"
-   +"<div class=\\\"btn-row\\\"><button class=\\\"btn small\\\" data-act=\\\"cloud-open\\\" data-id=\\\""+esc(w.id)+"\\\">Open website</button>"
-   +(role!=="Viewer"?"<button class=\\\"btn small ghost\\\" data-act=\\\"cloud-duplicate\\\" data-id=\\\""+esc(w.id)+"\\\">Duplicate</button>":"")
-   +(role==="Owner"?"<button class=\\\"btn small danger\\\" data-act=\\\"cloud-delete\\\" data-id=\\\""+esc(w.id)+"\\\">Delete</button>":"")
+   +"<div class=\"btn-row\"><button class=\"btn small\" data-act=\"cloud-open\" data-id=\""+esc(w.id)+"\">Open website</button>"
+   +(role!=="Viewer"?"<button class=\"btn small ghost\" data-act=\"cloud-duplicate\" data-id=\""+esc(w.id)+"\">Duplicate</button>":"")
+   +(role==="Owner"?"<button class=\"btn small danger\" data-act=\"cloud-delete\" data-id=\""+esc(w.id)+"\">Delete</button>":"")
    +"</div>"
-   +(isCur&&role==="Owner"?"<div class=\\\"grid2\\\"><label class=\\\"fld\\\"><span>Website name</span><input id=\\\"cw-edit-name\\\" value=\\\""+esc(w.name)+"\\\"></label>"
-     +"<label class=\\\"fld\\\"><span>Domain</span><input id=\\\"cw-edit-domain\\\" value=\\\""+esc(w.domain||"")+"\\\"></label></div>"
-     +"<button class=\\\"btn small ghost\\\" data-act=\\\"cloud-rename\\\">Save name / domain</button>":"")
+   +(isCur&&role==="Owner"?"<div class=\"grid2\"><label class=\"fld\"><span>Website name</span><input id=\"cw-edit-name\" value=\""+esc(w.name)+"\"></label>"
+     +"<label class=\"fld\"><span>Domain</span><input id=\"cw-edit-domain\" value=\""+esc(w.domain||"")+"\"></label></div>"
+     +"<button class=\"btn small ghost\" data-act=\"cloud-rename\">Save name / domain</button>":"")
    +"</div>";}).join("");
  h+=note("After editing: <b>Save</b> saves to cloud. To update the public website, also <b>Export website</b> and upload/replace <b>index.html</b> in GitHub/Vercel hosting.");
  return h;}
@@ -1738,20 +1738,20 @@ function cloudAdminsSection(){
  h+=note("Website: <b>"+esc(cloud.currentWebsite.name)+"</b>. Add the other owner/admin by <b>email + role</b>. "
   +"Then tell them: open this same admin link, click <b>Sign up</b> with that exact email, confirm the email, log in — their access connects automatically. No password is sent by this app.");
  if(!cloudIsOwner())return h+warn("Only the website owner or Software Owner can add/remove cloud admins. Your role: <b>"+esc(cloudRole())+"</b>.");
- h+="<fieldset><legend>Add cloud admin / editor / viewer</legend><div class=\\\"grid2\\\">"
-  +"<label class=\\\"fld\\\"><span>Email address (exact email they will sign up with)</span><input id=\\\"cm-email\\\" type=\\\"email\\\" autocomplete=\\\"off\\\"></label>"
-  +"<label class=\\\"fld\\\"><span>Role</span><select id=\\\"cm-role\\\"><option value=\\\"admin\\\">Admin (other website owner)</option><option value=\\\"editor\\\">Editor</option><option value=\\\"viewer\\\">Viewer (read-only)</option></select></label>"
-  +"</div><button class=\\\"btn\\\" data-act=\\\"cloud-member-add\\\">+ Add by email</button></fieldset>"
+ h+="<fieldset><legend>Add cloud admin / editor / viewer</legend><div class=\"grid2\">"
+  +"<label class=\"fld\"><span>Email address (exact email they will sign up with)</span><input id=\"cm-email\" type=\"email\" autocomplete=\"off\"></label>"
+  +"<label class=\"fld\"><span>Role</span><select id=\"cm-role\"><option value=\"admin\">Admin (other website owner)</option><option value=\"editor\">Editor</option><option value=\"viewer\">Viewer (read-only)</option></select></label>"
+  +"</div><button class=\"btn\" data-act=\"cloud-member-add\">+ Add by email</button></fieldset>"
   +"<h4>Cloud members ("+cloud.members.length+")</h4>"
-  +"<div class=\\\"catalog-table-wrap\\\"><table class=\\\"catalog-table\\\"><thead><tr><th>Email</th><th>Role</th><th>Status</th><th>Actions</th></tr></thead><tbody>"
+  +"<div class=\"catalog-table-wrap\"><table class=\"catalog-table\"><thead><tr><th>Email</th><th>Role</th><th>Status</th><th>Actions</th></tr></thead><tbody>"
   +cloud.members.map(function(m){return "<tr><td><b>"+esc(m.email)+"</b></td>"
-   +"<td><select data-cm-role=\\\""+esc(m.email)+"\\\" aria-label=\\\"Role for "+esc(m.email)+"\\\">"
-   +["admin","editor","viewer"].map(function(r){return "<option value=\\\""+r+"\\\""+(r===m.role?" selected":"")+">"+r.charAt(0).toUpperCase()+r.slice(1)+"</option>";}).join("")+"</select></td>"
-   +"<td><span class=\\\"status-pill"+(m.status==="disabled"?" out":m.status==="pending"?" draft":"")+"\\\">"+esc(m.status)+"</span>"
+   +"<td><select data-cm-role=\""+esc(m.email)+"\" aria-label=\"Role for "+esc(m.email)+"\">"
+   +["admin","editor","viewer"].map(function(r){return "<option value=\""+r+"\""+(r===m.role?" selected":"")+">"+r.charAt(0).toUpperCase()+r.slice(1)+"</option>";}).join("")+"</select></td>"
+   +"<td><span class=\"status-pill"+(m.status==="disabled"?" out":m.status==="pending"?" draft":"")+"\">"+esc(m.status)+"</span>"
    +(m.status==="pending"?"<br><small>Waiting for sign-up with this email</small>":"")+"</td>"
-   +"<td><div class=\\\"btn-row\\\"><button class=\\\"btn small ghost\\\" data-act=\\\"cloud-member-toggle\\\" data-email=\\\""+esc(m.email)+"\\\">"+(m.status==="disabled"?"Enable":"Disable")+"</button>"
-   +"<button class=\\\"btn small danger\\\" data-act=\\\"cloud-member-del\\\" data-email=\\\""+esc(m.email)+"\\\">Remove</button></div></td></tr>";}).join("")
-  +(cloud.members.length?"":"<tr><td colspan=\\\"4\\\">No cloud members yet. Add the other website owner above with role Admin.</td></tr>")
+   +"<td><div class=\"btn-row\"><button class=\"btn small ghost\" data-act=\"cloud-member-toggle\" data-email=\""+esc(m.email)+"\">"+(m.status==="disabled"?"Enable":"Disable")+"</button>"
+   +"<button class=\"btn small danger\" data-act=\"cloud-member-del\" data-email=\""+esc(m.email)+"\">Remove</button></div></td></tr>";}).join("")
+  +(cloud.members.length?"":"<tr><td colspan=\"4\">No cloud members yet. Add the other website owner above with role Admin.</td></tr>")
   +"</tbody></table></div>";
  return h;}
 
